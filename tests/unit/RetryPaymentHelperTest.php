@@ -12,6 +12,7 @@ use Lovata\OrdersShopaholic\Interfaces\PaymentGatewayInterface;
 use Lovata\OrdersShopaholic\Models\Order;
 use Lovata\OrdersShopaholic\Models\PaymentMethod;
 use Lovata\OrdersShopaholic\Models\Status;
+use Lovata\Shopaholic\Models\Settings as ShopaholicSettings;
 use October\Rain\Exception\ApplicationException;
 
 uses(RetryPaymentTestCase::class);
@@ -40,15 +41,17 @@ beforeEach(function () {
     // Ids restart in every test while the store cache lives for the whole run
     RetryableStatusListStore::instance()->clear();
     PaymentMethodListStore::instance()->active->clear();
+    ShopaholicSettings::clearInternalCache();
     FakePaymentGateway::$bPurchaseCalled = false;
 });
 
-function makeOrder(int $iStatusId, string $sSecretKey, ?int $iPaymentMethodId = null): Order
+function makeOrder(int $iStatusId, string $sSecretKey, ?int $iPaymentMethodId = null, array $arProperty = []): Order
 {
     return Order::create([
         'status_id' => $iStatusId,
         'payment_method_id' => $iPaymentMethodId,
         'secret_key' => $sSecretKey,
+        'property' => $arProperty,
     ]);
 }
 
@@ -159,3 +162,44 @@ test('cancel moves an unpaid order to canceled and fires the event', function ()
 test('cancel refuses a paid order', function () {
     RetryPaymentHelper::cancel(makeOrder(STATUS_PAID, 'k14'));
 })->throws(ApplicationException::class);
+
+test('retry refuses overstock invoice orders when check_offer_quantity is off without touching payment method or gateway', function () {
+    ShopaholicSettings::set('check_offer_quantity', false);
+    $obBank = makePaymentMethod('bank', '');
+    $obCard = makePaymentMethod('card', 'test_fake_gateway');
+    $obOrder = makeOrder(STATUS_NEW, 'k15', $obBank->id, ['out_of_stock' => '1']);
+
+    expect(RetryPaymentHelper::isRetryable($obOrder))->toBeTrue();
+    expect(fn () => RetryPaymentHelper::retry($obOrder, $obCard->id))->toThrow(ApplicationException::class);
+    expect($obOrder->refresh()->payment_method_id)->toBe($obBank->id);
+    expect(FakePaymentGateway::$bPurchaseCalled)->toBeFalse();
+});
+
+test('overstock invoice orders can still switchToOffline and cancel', function () {
+    ShopaholicSettings::set('check_offer_quantity', false);
+    $obBank = makePaymentMethod('bank', '');
+    $obOtherBank = makePaymentMethod('invoice', '');
+    $obOrder = makeOrder(STATUS_PAYMENT_FAILED, 'k16', $obBank->id, ['out_of_stock' => '1']);
+
+    RetryPaymentHelper::switchToOffline($obOrder, $obOtherBank->id);
+    expect($obOrder->refresh()->payment_method_id)->toBe($obOtherBank->id);
+    expect($obOrder->status_id)->toBe(STATUS_NEW);
+
+    RetryPaymentHelper::cancel($obOrder);
+    expect($obOrder->refresh()->status_id)->toBe(STATUS_CANCELED);
+});
+
+test('retry allows in-stock orders when check_offer_quantity is off and overstock-flagged orders when check_offer_quantity is on', function () {
+    $obCard = makePaymentMethod('card', 'test_fake_gateway');
+
+    ShopaholicSettings::set('check_offer_quantity', false);
+    $obInStock = makeOrder(STATUS_NEW, 'k17', null, ['out_of_stock' => '0']);
+    RetryPaymentHelper::retry($obInStock, $obCard->id);
+    expect(FakePaymentGateway::$bPurchaseCalled)->toBeTrue();
+
+    FakePaymentGateway::$bPurchaseCalled = false;
+    ShopaholicSettings::set('check_offer_quantity', true);
+    $obFlagged = makeOrder(STATUS_NEW, 'k18', null, ['out_of_stock' => '1']);
+    RetryPaymentHelper::retry($obFlagged, $obCard->id);
+    expect(FakePaymentGateway::$bPurchaseCalled)->toBeTrue();
+});
