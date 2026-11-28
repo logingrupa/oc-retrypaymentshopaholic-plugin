@@ -8,7 +8,6 @@ use Lovata\OrdersShopaholic\Interfaces\PaymentGatewayInterface;
 use Lovata\OrdersShopaholic\Models\Order;
 use Lovata\OrdersShopaholic\Models\PaymentMethod;
 use Lovata\OrdersShopaholic\Models\Status;
-use Lovata\Shopaholic\Models\Settings as ShopaholicSettings;
 use October\Rain\Exception\ApplicationException;
 
 /**
@@ -86,15 +85,11 @@ class RetryPaymentHelper
     }
 
     /**
-     * When soft-overstock ordering is enabled (check_offer_quantity off), orders flagged
-     * out_of_stock must remain invoice/bank-transfer only and never initiate an online gateway.
+     * Orders already stamped property.out_of_stock remain invoice/bank-transfer only
+     * regardless of later check_offer_quantity policy toggles, matching OrderPaymentState.
      */
     protected static function isOverstockInvoiceOnly(Order $obOrder): bool
     {
-        if ((bool) ShopaholicSettings::getValue('check_offer_quantity')) {
-            return false;
-        }
-
         $mProperty = $obOrder->getAttribute('property');
 
         return is_array($mProperty) && !empty($mProperty['out_of_stock']);

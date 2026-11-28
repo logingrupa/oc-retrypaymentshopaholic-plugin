@@ -6,3 +6,5 @@
   - "Unpaid orders are retryable by status code (new, in_progress, payment-pending, payment canceled or failed), canceled ones no longer. The method list holds every visible active method, bank transfer included; choosing one without a gateway switches the order to it. Customers can cancel an unpaid order (?cancel=1 opens the confirmation). Norwegian moved to lang/nb-no, the locale .no runs."
 "1.1.1":
   - "Block online payment retry on overstock invoice orders (property.out_of_stock=1 when check_offer_quantity is off) while preserving offline bank-transfer switching and order cancellation."
+"1.1.2":
+  - "Keep persisted property.out_of_stock=1 orders invoice-only on retry even if check_offer_quantity is toggled on later, matching OrderPaymentState."

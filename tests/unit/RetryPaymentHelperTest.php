@@ -189,7 +189,7 @@ test('overstock invoice orders can still switchToOffline and cancel', function (
     expect($obOrder->refresh()->status_id)->toBe(STATUS_CANCELED);
 });
 
-test('retry allows in-stock orders when check_offer_quantity is off and overstock-flagged orders when check_offer_quantity is on', function () {
+test('retry allows in-stock orders and still blocks existing overstock-flagged orders even if check_offer_quantity is toggled on later', function () {
     $obCard = makePaymentMethod('card', 'test_fake_gateway');
 
     ShopaholicSettings::set('check_offer_quantity', false);
@@ -200,6 +200,6 @@ test('retry allows in-stock orders when check_offer_quantity is off and overstoc
     FakePaymentGateway::$bPurchaseCalled = false;
     ShopaholicSettings::set('check_offer_quantity', true);
     $obFlagged = makeOrder(STATUS_NEW, 'k18', null, ['out_of_stock' => '1']);
-    RetryPaymentHelper::retry($obFlagged, $obCard->id);
-    expect(FakePaymentGateway::$bPurchaseCalled)->toBeTrue();
+    expect(fn () => RetryPaymentHelper::retry($obFlagged, $obCard->id))->toThrow(ApplicationException::class);
+    expect(FakePaymentGateway::$bPurchaseCalled)->toBeFalse();
 });
